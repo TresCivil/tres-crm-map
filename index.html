@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tres CRM Outreach map</title>
+<!-- Tres CRM Outreach map, v1 (28 Nov 2026).
+     Shown inside the Tres CRM System app (Outreach map screen) through the TCIFrame code component.
+     Data in: the address hash = JSON {k: Azure Maps key, sel: council id, c: [{i,n,r,s,t,a,y,x,p,o}]}
+       i id, n name, r council ref, s state, t type, a 1 = abolished, y latitude, x longitude, p people, o last outreach (yyyy-mm-dd or "")
+     Data out: posts {type:'TASK_UPDATED', task:{type:'COUNCIL_SELECTED', id}} to the app when a council is clicked.
+     No key is stored in this file: the app sends it from its settings. -->
+<link rel="stylesheet" href="https://atlas.microsoft.com/sdk/javascript/mapcontrol/3/atlas.min.css">
+<style>
+:root{--navy:#14124A;--green:#48B86C;--amber:#EE8F2F;--rust:#B1612F;--bg:#F2F3F7;--surface:#FFFFFF;--surface-2:#F7F8FB;
+  --text:#262A3F;--muted:#5E6278;--line:#E0E2EA;--chip:#ECEDF4;--grey:#9AA0B4}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--text);font-family:Arial,"Helvetica Neue",Helvetica,sans-serif;font-size:14px;line-height:1.45;
+  display:flex;flex-direction:column;gap:12px;padding:0 0 12px;overflow:auto}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:14px;min-width:0}
+.toolbar{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end}
+.field{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted)}
+.field select,.field input[type=search]{height:34px;border:1px solid var(--line);border-radius:6px;padding:0 8px;font:inherit;font-size:13px;color:var(--text);background:#fff;min-width:130px}
+.field input[type=search]{width:220px}
+.check{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--text);height:34px}
+.btn{height:34px;border:1px solid var(--line);border-radius:6px;background:#fff;color:var(--navy);font:inherit;font-size:13px;font-weight:bold;padding:0 12px;cursor:pointer}
+.btn:hover{background:var(--surface-2)}
+.count{margin-left:auto;color:var(--muted);font-size:12.5px;align-self:center}
+.mapwrap{position:relative;height:clamp(360px,58vh,640px);border-radius:8px;overflow:hidden;border:1px solid var(--line);background:#E8EAF0}
+#map{position:absolute;inset:0}
+.msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:20px;color:var(--muted);font-size:14px;background:#E8EAF0;z-index:2}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-top:10px}
+.legend i{width:10px;height:10px;border-radius:50%;display:inline-block;margin-right:5px;vertical-align:-1px}
+.panel-h{display:flex;align-items:baseline;gap:10px;margin-bottom:10px}
+.panel-h h2{margin:0;font-size:15px;color:var(--navy)}
+.sub{color:var(--muted);font-size:12.5px}
+.tblwrap{overflow:auto;max-height:420px;border:1px solid var(--line);border-radius:8px}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th{text-align:left;color:var(--muted);font-weight:bold;font-size:12px;padding:8px 10px;background:var(--surface-2);border-bottom:1px solid var(--line);white-space:nowrap;position:sticky;top:0;cursor:pointer;user-select:none}
+th.asc::after{content:" \25B2";font-size:9px}th.desc::after{content:" \25BC";font-size:9px}
+td{padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+tbody tr{cursor:pointer}tbody tr:hover{background:var(--surface-2)}
+tbody tr.sel{background:#E7F5EC}
+td .dot{width:9px;height:9px;border-radius:50%;display:inline-block;margin-right:7px}
+.chip{display:inline-block;background:var(--chip);border-radius:10px;padding:1px 8px;font-size:12px}
+.empty{padding:22px;text-align:center;color:var(--muted)}
+.tip{font:12.5px Arial,sans-serif;padding:8px 10px;color:var(--text)}
+.tip b{color:var(--navy)}
+</style>
+</head>
+<body>
+<div class="panel">
+  <div class="toolbar">
+    <label class="field">Search<input type="search" id="fSearch" placeholder="Council name or ref"></label>
+    <label class="field">State<select id="fState"><option value="">All states</option></select></label>
+    <label class="field">Council type<select id="fType"><option value="">All types</option></select></label>
+    <label class="field">Last outreach<select id="fTouch">
+      <option value="">Any</option><option value="7">In the last 7 days</option><option value="30">In the last 30 days</option>
+      <option value="90">In the last 90 days</option><option value="old">Over 90 days ago</option><option value="never">Never</option></select></label>
+    <label class="field">People<select id="fPeople"><option value="">Any</option><option value="yes">Has people</option><option value="no">No people yet</option></select></label>
+    <label class="field">Colour by<select id="fColour"><option value="touch">Last outreach</option><option value="people">People added</option><option value="state">State</option></select></label>
+    <label class="check"><input type="checkbox" id="fAbol"> Include abolished</label>
+    <button class="btn" id="fClear" type="button">Clear</button>
+    <span class="count" id="count"></span>
+  </div>
+</div>
+<div class="panel">
+  <div class="mapwrap"><div id="map"></div><div class="msg" id="msg">Loading map…</div></div>
+  <div class="legend" id="legend"></div>
+</div>
+<div class="panel">
+  <div class="panel-h"><h2>Councils on the map</h2><span class="sub" id="tblSub"></span></div>
+  <div class="tblwrap"><table><thead><tr id="thead"></tr></thead><tbody id="tbody"></tbody></table></div>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+let councils=[], azureKey='', selId='', map=null, src=null, mapReady=false, popup=null, sortKey='n', sortDir=1;
+const STATE_COL={NSW:'#14124A',VIC:'#48B86C',QLD:'#E47A2C',SA:'#A1A34A',WA:'#2E7DB5',TAS:'#B1612F',NT:'#8C4FA8',ACT:'#5E6278'};
+const TOUCH=[['7','Last 7 days','#48B86C'],['30','8 to 30 days','#2E2C78'],['90','31 to 90 days','#EE8F2F'],['old','Over 90 days','#B1612F'],['never','Never','#9AA0B4']];
+const PEOPLE=[['yes','People added','#14124A'],['no','No people yet','#9AA0B4']];
+const DAY=86400000;
+
+function daysSince(iso){ if(!iso)return null; const d=new Date(iso+'T00:00:00'); return isNaN(d)?null:Math.floor((Date.now()-d.getTime())/DAY); }
+function touchBucket(c){ const d=daysSince(c.o); if(d===null)return 'never'; return d<=7?'7':d<=30?'30':d<=90?'90':'old'; }
+function colourOf(c){
+  const mode=$('fColour').value;
+  if(mode==='state')return STATE_COL[c.s]||'#5E6278';
+  if(mode==='people')return (c.p>0?PEOPLE[0]:PEOPLE[1])[2];
+  return TOUCH.find(t=>t[0]===touchBucket(c))[2];
+}
+function fmtDate(iso){ if(!iso)return '—'; const d=new Date(iso+'T00:00:00'); return isNaN(d)?iso:d.toLocaleDateString('en-AU',{day:'numeric',month:'short',year:'numeric'}); }
+function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[ch])); }
+
+/* ---- data from the app ---- */
+function readHash(){
+  const h=location.hash; if(!h||h.length<2)return null;
+  try{ return JSON.parse(decodeURIComponent(h.substring(1))); }catch(e){ console.warn('[CRM map] bad hash',e); return null; }
+}
+function load(){
+  const p=readHash();
+  if(p){ councils=(p.c||[]).filter(c=>c&&c.i); if(p.k)azureKey=String(p.k); selId=p.sel?String(p.sel):selId; }
+  else { councils=DEMO; }
+  fillOptions(); render();
+  if(!map)startMap(); else if(selId)zoomTo(selId);
+}
+function fillOptions(){
+  const keep=(id,vals)=>{ const el=$(id), cur=el.value, first=el.options[0].outerHTML;
+    el.innerHTML=first+vals.map(v=>`<option value="${esc(v)}">${esc(v)}</option>`).join(''); if(vals.includes(cur))el.value=cur; };
+  keep('fState',[...new Set(councils.map(c=>c.s).filter(Boolean))].sort());
+  keep('fType',[...new Set(councils.map(c=>c.t).filter(Boolean))].sort());
+}
+
+/* ---- filters ---- */
+function shown(){
+  const q=$('fSearch').value.trim().toLowerCase(), st=$('fState').value, ty=$('fType').value, tc=$('fTouch').value, pe=$('fPeople').value, ab=$('fAbol').checked;
+  return councils.filter(c=>{
+    if(!ab&&c.a)return false;
+    if(st&&c.s!==st)return false;
+    if(ty&&c.t!==ty)return false;
+    if(pe==='yes'&&!(c.p>0))return false;
+    if(pe==='no'&&c.p>0)return false;
+    if(tc){ const d=daysSince(c.o);
+      if(tc==='never'&&d!==null)return false;
+      if(tc==='old'&&!(d!==null&&d>90))return false;
+      if(/^\d+$/.test(tc)&&!(d!==null&&d<=+tc))return false; }
+    if(q&&!((c.n||'').toLowerCase().includes(q)||(c.r||'').toLowerCase().includes(q)))return false;
+    return true;
+  });
+}
+function render(){
+  const list=shown(), onMap=list.filter(c=>isFinite(c.y)&&isFinite(c.x)&&c.y!==0);
+  $('count').textContent=`${list.length} shown`+(list.length!==onMap.length?` · ${list.length-onMap.length} with no location`:'');
+  renderLegend(); renderTable(list); drawPins(onMap);
+}
+function renderLegend(){
+  const mode=$('fColour').value;
+  const items=mode==='state'?Object.entries(STATE_COL).map(([k,v])=>[k,k,v]):mode==='people'?PEOPLE:TOUCH;
+  $('legend').innerHTML=items.map(t=>`<span><i style="background:${t[2]}"></i>${esc(t[1])}</span>`).join('');
+}
+
+/* ---- table ---- */
+const COLS=[['n','Council'],['s','State'],['t','Type'],['p','People'],['o','Last outreach'],['a','Status']];
+function renderTable(list){
+  $('thead').innerHTML=COLS.map(([k,l])=>`<th data-k="${k}" class="${k===sortKey?(sortDir>0?'asc':'desc'):''}">${l}</th>`).join('');
+  const rows=list.slice().sort((a,b)=>{ let x=a[sortKey], y=b[sortKey];
+    if(sortKey==='p'||sortKey==='a'){x=+x||0;y=+y||0;} else {x=String(x||'');y=String(y||'');}
+    return (x<y?-1:x>y?1:0)*sortDir || String(a.n).localeCompare(String(b.n)); });
+  $('tblSub').textContent=rows.length?`${rows.length} councils`:'';
+  $('tbody').innerHTML=rows.length?rows.map(c=>`<tr data-i="${esc(c.i)}" class="${c.i===selId?'sel':''}">
+    <td><span class="dot" style="background:${colourOf(c)}"></span>${esc(c.n)}</td><td>${esc(c.s)}</td><td>${esc(c.t)}</td>
+    <td>${c.p>0?c.p:'—'}</td><td>${fmtDate(c.o)}</td><td><span class="chip">${c.a?'Abolished':'Active'}</span></td></tr>`).join('')
+    :`<tr><td colspan="6" class="empty">No councils match these filters.</td></tr>`;
+}
+$('thead').addEventListener('click',e=>{ const k=e.target.dataset&&e.target.dataset.k; if(!k)return; sortDir=(k===sortKey)?-sortDir:1; sortKey=k; render(); });
+$('tbody').addEventListener('click',e=>{ const tr=e.target.closest('tr[data-i]'); if(tr)select(tr.dataset.i,true); });
+
+/* ---- map ---- */
+function startMap(){
+  if(!azureKey){ $('msg').textContent='The map key is missing. The app sends it from its settings (environment variable).'; return; }
+  if(!window.atlas)return; // the map script is still loading: its onload starts the map
+  map=new atlas.Map('map',{center:[134,-28],zoom:3.6,style:'grayscale_light',language:'en-AU',renderWorldCopies:false,
+    showLogo:false,showFeedbackLink:false,authOptions:{authType:'subscriptionKey',subscriptionKey:azureKey}});
+  map.events.add('error',e=>console.warn('[CRM map]',e&&e.error));
+  map.events.add('ready',()=>{
+    map.controls.add([new atlas.control.ZoomControl()],{position:'top-right'});
+    src=new atlas.source.DataSource(); map.sources.add(src);
+    const pins=new atlas.layer.BubbleLayer(src,'pins',{radius:6,color:['get','col'],strokeColor:'#FFFFFF',strokeWidth:1.5,opacity:0.95});
+    const ring=new atlas.layer.BubbleLayer(src,'ring',{radius:11,color:'rgba(0,0,0,0)',strokeColor:'#14124A',strokeWidth:3,filter:['==',['get','i'],'']});
+    map.layers.add([pins,ring]);
+    popup=new atlas.Popup({closeButton:false,pixelOffset:[0,-8]});
+    map.events.add('mousemove',pins,e=>{ const f=e.shapes&&e.shapes[0]; if(!f)return; const p=f.getProperties();
+      map.getCanvasContainer().style.cursor='pointer';
+      popup.setOptions({position:f.getCoordinates(),content:`<div class="tip"><b>${esc(p.n)}</b><br>${esc(p.s)} · ${p.p>0?p.p+' people':'No people yet'} · last outreach ${fmtDate(p.o)}</div>`});
+      popup.open(map); });
+    map.events.add('mouseleave',pins,()=>{ map.getCanvasContainer().style.cursor=''; popup.close(); });
+    map.events.add('click',pins,e=>{ const f=e.shapes&&e.shapes[0]; if(f)select(f.getProperties().i,false); });
+    mapReady=true; $('msg').style.display='none'; render(); if(selId)zoomTo(selId);
+    // the app's frame often changes size after the page loads: redraw the map to fit
+    try{ new ResizeObserver(()=>map.resize()).observe(document.querySelector('.mapwrap')); }catch(e){}
+    setTimeout(()=>map.resize(),300);
+  });
+}
+function drawPins(list){
+  if(!mapReady)return;
+  src.clear();
+  src.add(list.map(c=>new atlas.data.Feature(new atlas.data.Point([+c.x,+c.y]),{i:c.i,n:c.n,s:c.s,p:c.p,o:c.o,col:colourOf(c)})));
+  map.layers.getLayerById('ring').setOptions({filter:['==',['get','i'],selId||'']});
+}
+function zoomTo(id){
+  const c=councils.find(x=>x.i===id); if(!c||!mapReady||!isFinite(c.y)||c.y===0)return;
+  map.setCamera({center:[+c.x,+c.y],zoom:Math.max(map.getCamera().zoom,7),type:'ease',duration:600});
+}
+
+/* ---- tell the app ---- */
+function select(id,fromTable){
+  selId=id; render(); if(fromTable)zoomTo(id);
+  const msg=JSON.stringify({type:'TASK_UPDATED',task:{type:'COUNCIL_SELECTED',id:id,_ts:Date.now()}});
+  try{ window.parent.postMessage(msg,'*'); }catch(e){}
+}
+
+['fSearch','fState','fType','fTouch','fPeople','fColour','fAbol'].forEach(id=>$(id).addEventListener(id==='fSearch'?'input':'change',render));
+$('fClear').addEventListener('click',()=>{ $('fSearch').value=''; ['fState','fType','fTouch','fPeople'].forEach(id=>$(id).value=''); $('fAbol').checked=false; render(); });
+window.addEventListener('hashchange',load);
+
+/* demo rows, used only when the page is opened without data (local testing) */
+const DEMO=[
+  {i:'d1',n:'Albury City Council',r:'NSW-ALBURY',s:'NSW',t:'City',a:0,y:-36.08,x:146.92,p:2,o:new Date(Date.now()-3*DAY).toISOString().slice(0,10)},
+  {i:'d2',n:'Brisbane City Council',r:'QLD-BRISBANE',s:'QLD',t:'City',a:0,y:-27.47,x:153.03,p:1,o:new Date(Date.now()-50*DAY).toISOString().slice(0,10)},
+  {i:'d3',n:'City of Darwin',r:'NT-DARWIN',s:'NT',t:'City',a:0,y:-12.46,x:130.84,p:0,o:''},
+  {i:'d4',n:'Shire of Broome',r:'WA-BROOME',s:'WA',t:'Shire',a:0,y:-17.96,x:122.24,p:0,o:''},
+  {i:'d5',n:'Hobart City Council',r:'TAS-HOBART',s:'TAS',t:'City',a:0,y:-42.88,x:147.33,p:3,o:new Date(Date.now()-120*DAY).toISOString().slice(0,10)}
+];
+load();
+</script>
+<script src="https://atlas.microsoft.com/sdk/javascript/mapcontrol/3/atlas.min.js" onload="if(!map)startMap()" onerror="document.getElementById('msg').textContent='The map could not load. Check the internet connection.'"></script>
+</body>
+</html>
