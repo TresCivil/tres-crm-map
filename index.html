@@ -4,16 +4,19 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tres CRM Outreach map</title>
-<!-- Tres CRM Outreach map, v1 (28 Nov 2026).
+<!-- Tres CRM Outreach map, v2 (28 Nov 2026): mock-up dark style, relationship status, mock-up table.
      Shown inside the Tres CRM System app (Outreach map screen) through the TCIFrame code component.
-     Data in: the address hash = JSON {k: Azure Maps key, sel: council id, c: [{i,n,r,s,t,a,y,x,p,o}]}
+     Data in: the address hash = JSON {k: Azure Maps key, sel: council id, theme: 'dark' (default) or 'light', c: [{i,n,r,s,t,a,y,x,p,o}]}
        i id, n name, r council ref, s state, t type, a 1 = abolished, y latitude, x longitude, p people, o last outreach (yyyy-mm-dd or "")
      Data out: posts {type:'TASK_UPDATED', task:{type:'COUNCIL_SELECTED', id}} to the app when a council is clicked.
      No key is stored in this file: the app sends it from its settings. -->
 <link rel="stylesheet" href="https://atlas.microsoft.com/sdk/javascript/mapcontrol/3/atlas.min.css">
 <style>
-:root{--navy:#14124A;--green:#48B86C;--amber:#EE8F2F;--rust:#B1612F;--bg:#F2F3F7;--surface:#FFFFFF;--surface-2:#F7F8FB;
-  --text:#262A3F;--muted:#5E6278;--line:#E0E2EA;--chip:#ECEDF4;--grey:#9AA0B4}
+:root{--navy:#14124A;--ink:#14124A;--green:#48B86C;--bg:#F2F3F7;--surface:#FFFFFF;--surface-2:#F7F8FB;--text:#262A3F;--muted:#5E6278;
+  --line:#E0E2EA;--chip:#ECEDF4;--land:#E9EBF2;--sel:#E7F5EC;color-scheme:light}
+/* dark = the mock-up's dark theme tokens */
+:root[data-theme="dark"]{--ink:#FFFFFF;--bg:#0D0C26;--surface:#16153A;--surface-2:#1C1B46;--text:#E5E6F0;--muted:#A5A7C0;
+  --line:#2C2B5E;--chip:#24235A;--land:#1F1E4C;--sel:#24235A;color-scheme:dark}
 *{box-sizing:border-box}
 html,body{margin:0;height:100%}
 body{background:var(--bg);color:var(--text);font-family:Arial,"Helvetica Neue",Helvetica,sans-serif;font-size:14px;line-height:1.45;
@@ -21,47 +24,54 @@ body{background:var(--bg);color:var(--text);font-family:Arial,"Helvetica Neue",H
 .panel{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:14px;min-width:0}
 .toolbar{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end}
 .field{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted)}
-.field select,.field input[type=search]{height:34px;border:1px solid var(--line);border-radius:6px;padding:0 8px;font:inherit;font-size:13px;color:var(--text);background:#fff;min-width:130px}
+.field select,.field input[type=search]{height:34px;border:1px solid var(--line);border-radius:6px;padding:0 8px;font:inherit;font-size:13px;color:var(--text);background:var(--surface);min-width:130px}
 .field input[type=search]{width:220px}
 .check{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--text);height:34px}
-.btn{height:34px;border:1px solid var(--line);border-radius:6px;background:#fff;color:var(--navy);font:inherit;font-size:13px;font-weight:bold;padding:0 12px;cursor:pointer}
+.btn{height:34px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--ink);font:inherit;font-size:13px;font-weight:bold;padding:0 12px;cursor:pointer}
 .btn:hover{background:var(--surface-2)}
+.btn.icon{width:34px;padding:0;font-size:16px;font-weight:normal}
 .count{margin-left:auto;color:var(--muted);font-size:12.5px;align-self:center}
-.mapwrap{position:relative;height:clamp(360px,58vh,640px);border-radius:8px;overflow:hidden;border:1px solid var(--line);background:#E8EAF0}
+.mapwrap{position:relative;height:clamp(360px,58vh,640px);border-radius:8px;overflow:hidden;border:1px solid var(--line);background:var(--land)}
 #map{position:absolute;inset:0}
-.msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:20px;color:var(--muted);font-size:14px;background:#E8EAF0;z-index:2}
+.msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:20px;color:var(--muted);font-size:14px;background:var(--land);z-index:2}
 .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-top:10px}
 .legend i{width:10px;height:10px;border-radius:50%;display:inline-block;margin-right:5px;vertical-align:-1px}
 .panel-h{display:flex;align-items:baseline;gap:10px;margin-bottom:10px}
-.panel-h h2{margin:0;font-size:15px;color:var(--navy)}
+.panel-h h2{margin:0;font-size:15px;color:var(--ink)}
 .sub{color:var(--muted);font-size:12.5px}
 .tblwrap{overflow:auto;max-height:420px;border:1px solid var(--line);border-radius:8px}
 table{border-collapse:collapse;width:100%;font-size:13px}
-th{text-align:left;color:var(--muted);font-weight:bold;font-size:12px;padding:8px 10px;background:var(--surface-2);border-bottom:1px solid var(--line);white-space:nowrap;position:sticky;top:0;cursor:pointer;user-select:none}
-th.asc::after{content:" \25B2";font-size:9px}th.desc::after{content:" \25BC";font-size:9px}
-td{padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+th{text-align:left;color:var(--muted);font-weight:bold;font-size:12.5px;padding:12px;background:var(--surface-2);border-bottom:1px solid var(--line);white-space:nowrap;position:sticky;top:0;cursor:pointer;user-select:none}
+th.asc::after{content:" B2";font-size:9px}th.desc::after{content:" BC";font-size:9px}
+td{padding:14px 12px;border-bottom:1px solid var(--line);white-space:nowrap}
+td.strong{font-weight:bold;color:var(--ink)}
 tbody tr{cursor:pointer}tbody tr:hover{background:var(--surface-2)}
-tbody tr.sel{background:#E7F5EC}
+tbody tr.sel{background:var(--sel)}
 td .dot{width:9px;height:9px;border-radius:50%;display:inline-block;margin-right:7px}
 .chip{display:inline-block;background:var(--chip);border-radius:10px;padding:1px 8px;font-size:12px}
+.hint{color:var(--muted)}
 .empty{padding:22px;text-align:center;color:var(--muted)}
-.tip{font:12.5px Arial,sans-serif;padding:8px 10px;color:var(--text)}
-.tip b{color:var(--navy)}
+/* hover tip = mock-up .map-tip (navy box, white text) */
+.atlas-map .popup-content-container{background:#14124A!important;color:#fff;border-radius:5px!important;box-shadow:0 4px 14px rgba(0,0,0,.25)!important}
+.atlas-map .popup-arrow{border-top-color:#14124A!important}
+.tip{font:12px Arial,sans-serif;padding:7px 10px;line-height:1.4;color:#fff;max-width:260px}
+.tip b{color:#fff}
 </style>
 </head>
 <body>
 <div class="panel">
   <div class="toolbar">
+    <label class="field">Colour by<select id="fColour"><option value="status">Relationship status</option><option value="touch">Last outreach</option><option value="people">People added</option><option value="state">State</option></select></label>
     <label class="field">Search<input type="search" id="fSearch" placeholder="Council name or ref"></label>
     <label class="field">State<select id="fState"><option value="">All states</option></select></label>
     <label class="field">Council type<select id="fType"><option value="">All types</option></select></label>
     <label class="field">Last outreach<select id="fTouch">
       <option value="">Any</option><option value="7">In the last 7 days</option><option value="30">In the last 30 days</option>
       <option value="90">In the last 90 days</option><option value="old">Over 90 days ago</option><option value="never">Never</option></select></label>
+    <label class="field">Status<select id="fStatus"><option value="">Any</option><option value="0">Not contacted</option><option value="1">Contacted</option></select></label>
     <label class="field">People<select id="fPeople"><option value="">Any</option><option value="yes">Has people</option><option value="no">No people yet</option></select></label>
-    <label class="field">Colour by<select id="fColour"><option value="touch">Last outreach</option><option value="people">People added</option><option value="state">State</option></select></label>
     <label class="check"><input type="checkbox" id="fAbol"> Include abolished</label>
-    <button class="btn" id="fClear" type="button">Clear</button>
+    <button class="btn" id="fClear" type="button">Clear filters</button>
     <span class="count" id="count"></span>
   </div>
 </div>
@@ -75,20 +85,37 @@ td .dot{width:9px;height:9px;border-radius:50%;display:inline-block;margin-right
 </div>
 <script>
 const $=id=>document.getElementById(id);
+let theme='dark';
 let councils=[], azureKey='', selId='', map=null, src=null, mapReady=false, popup=null, sortKey='n', sortDir=1;
-const STATE_COL={NSW:'#14124A',VIC:'#48B86C',QLD:'#E47A2C',SA:'#A1A34A',WA:'#2E7DB5',TAS:'#B1612F',NT:'#8C4FA8',ACT:'#5E6278'};
-const TOUCH=[['7','Last 7 days','#48B86C'],['30','8 to 30 days','#2E2C78'],['90','31 to 90 days','#EE8F2F'],['old','Over 90 days','#B1612F'],['never','Never','#9AA0B4']];
-const PEOPLE=[['yes','People added','#14124A'],['no','No people yet','#9AA0B4']];
+const STATE_COL={NSW:'#3E3C8F',VIC:'#48B86C',QLD:'#E47A2C',SA:'#A1A34A',WA:'#2E7DB5',TAS:'#B1612F',NT:'#8C4FA8',ACT:'#5E6278'};
+const NEVER='#9A9DB0';
+// Relationship status, as in the mock-up. Today only Not contacted / Contacted can be worked out (from last outreach);
+// the app can send st 0-4 per council once the Outreach log and relationship data exist.
+const STATUSES=['Not contacted','Contacted','Engaged','Active relationship','Client'];
+const STC=['#9A9DB0','#A1A34A','#EE8F2F','#3E3C8F','#48B86C'], STC_DARK3='#8C8AE6';
+function statusOf(c){ return Number.isInteger(c.st)?c.st:(c.o?1:0); }
+function statusCol(s){ return s===3&&theme==='dark'?STC_DARK3:STC[s]; }
+const TOUCH=[['7','Last 7 days','#48B86C'],['30','8 to 30 days','#A1A34A'],['90','31 to 90 days','#EE8F2F'],['old','Over 90 days','#B1612F'],['never','Never',NEVER]];
+const PEOPLE=[['yes','People added','#3E3C8F'],['no','No people yet',NEVER]];
+const PEOPLE_DARK='#8C8AE6';
 const DAY=86400000;
 
 function daysSince(iso){ if(!iso)return null; const d=new Date(iso+'T00:00:00'); return isNaN(d)?null:Math.floor((Date.now()-d.getTime())/DAY); }
 function touchBucket(c){ const d=daysSince(c.o); if(d===null)return 'never'; return d<=7?'7':d<=30?'30':d<=90?'90':'old'; }
 function colourOf(c){
   const mode=$('fColour').value;
+  if(mode==='status')return statusCol(statusOf(c));
   if(mode==='state')return STATE_COL[c.s]||'#5E6278';
-  if(mode==='people')return (c.p>0?PEOPLE[0]:PEOPLE[1])[2];
+  if(mode==='people')return c.p>0?(theme==='dark'?PEOPLE_DARK:PEOPLE[0][2]):NEVER;
   return TOUCH.find(t=>t[0]===touchBucket(c))[2];
 }
+function isBig(c){ const mode=$('fColour').value;
+  if(mode==='state')return true;
+  if(mode==='status')return statusOf(c)>0||filtering();
+  if(mode==='people')return c.p>0;
+  return !!c.o || filtering(); }
+function filtering(){ return !!($('fSearch').value.trim()||$('fState').value||$('fType').value||$('fTouch').value||$('fPeople').value||$('fStatus').value); }
+function rgba(hex,a){ const n=parseInt(hex.slice(1),16); return `rgba(${n>>16&255},${n>>8&255},${n&255},${a})`; }
 function fmtDate(iso){ if(!iso)return '—'; const d=new Date(iso+'T00:00:00'); return isNaN(d)?iso:d.toLocaleDateString('en-AU',{day:'numeric',month:'short',year:'numeric'}); }
 function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[ch])); }
 
@@ -99,10 +126,16 @@ function readHash(){
 }
 function load(){
   const p=readHash();
-  if(p){ councils=(p.c||[]).filter(c=>c&&c.i); if(p.k)azureKey=String(p.k); selId=p.sel?String(p.sel):selId; }
+  if(p){ councils=(p.c||[]).filter(c=>c&&c.i); if(p.k)azureKey=String(p.k); selId=p.sel?String(p.sel):selId;
+    if(p.theme==='dark'||p.theme==='light')setTheme(p.theme,false); }
   else { councils=DEMO; }
   fillOptions(); render();
   if(!map)startMap(); else if(selId)zoomTo(selId);
+}
+function setTheme(th,remember){
+  theme=th; document.documentElement.setAttribute('data-theme',th);
+  if(mapReady){ map.setStyle({style:th==='dark'?'grayscale_dark':'grayscale_light'}); }
+  if(councils.length)render();
 }
 function fillOptions(){
   const keep=(id,vals)=>{ const el=$(id), cur=el.value, first=el.options[0].outerHTML;
@@ -113,9 +146,10 @@ function fillOptions(){
 
 /* ---- filters ---- */
 function shown(){
-  const q=$('fSearch').value.trim().toLowerCase(), st=$('fState').value, ty=$('fType').value, tc=$('fTouch').value, pe=$('fPeople').value, ab=$('fAbol').checked;
+  const fs=$('fStatus').value, q=$('fSearch').value.trim().toLowerCase(), st=$('fState').value, ty=$('fType').value, tc=$('fTouch').value, pe=$('fPeople').value, ab=$('fAbol').checked;
   return councils.filter(c=>{
     if(!ab&&c.a)return false;
+    if(fs!==''&&statusOf(c)!==+fs)return false;
     if(st&&c.s!==st)return false;
     if(ty&&c.t!==ty)return false;
     if(pe==='yes'&&!(c.p>0))return false;
@@ -131,47 +165,66 @@ function shown(){
 function render(){
   const list=shown(), onMap=list.filter(c=>isFinite(c.y)&&isFinite(c.x)&&c.y!==0);
   $('count').textContent=`${list.length} shown`+(list.length!==onMap.length?` · ${list.length-onMap.length} with no location`:'');
-  renderLegend(); renderTable(list); drawPins(onMap);
+  shownN=list.length; renderLegend(); renderTable(list); drawPins(onMap);
 }
+let shownN=0;
 function renderLegend(){
   const mode=$('fColour').value;
-  const items=mode==='state'?Object.entries(STATE_COL).map(([k,v])=>[k,k,v]):mode==='people'?PEOPLE:TOUCH;
-  $('legend').innerHTML=items.map(t=>`<span><i style="background:${t[2]}"></i>${esc(t[1])}</span>`).join('');
+  const items=mode==='status'?STATUSES.map((s,i)=>[i,s,statusCol(i)]):mode==='state'?Object.entries(STATE_COL).map(([k,v])=>[k,k,v]):mode==='people'?PEOPLE:TOUCH;
+  $('legend').innerHTML=items.map(t=>`<span><i style="background:${t[2]}"></i>${esc(t[1])}</span>`).join('')+`<span><b style="color:var(--ink)">${shownN}</b> councils match</span>`;
 }
 
 /* ---- table ---- */
-const COLS=[['n','Council'],['s','State'],['t','Type'],['p','People'],['o','Last outreach'],['a','Status']];
+const COLS=[['n','Council'],['s','State'],['st','Status'],['t','Council type'],['o','Last outreach'],['p','Contacts']];
 function renderTable(list){
   $('thead').innerHTML=COLS.map(([k,l])=>`<th data-k="${k}" class="${k===sortKey?(sortDir>0?'asc':'desc'):''}">${l}</th>`).join('');
   const rows=list.slice().sort((a,b)=>{ let x=a[sortKey], y=b[sortKey];
-    if(sortKey==='p'||sortKey==='a'){x=+x||0;y=+y||0;} else {x=String(x||'');y=String(y||'');}
+    if(sortKey==='st'){x=statusOf(a);y=statusOf(b);} else if(sortKey==='p'){x=+x||0;y=+y||0;} else {x=String(x||'');y=String(y||'');}
     return (x<y?-1:x>y?1:0)*sortDir || String(a.n).localeCompare(String(b.n)); });
-  $('tblSub').textContent=rows.length?`${rows.length} councils`:'';
+  $('tblSub').textContent=rows.length?`${rows.length} councils. Click a row to show it on the map.`:'';
   $('tbody').innerHTML=rows.length?rows.map(c=>`<tr data-i="${esc(c.i)}" class="${c.i===selId?'sel':''}">
-    <td><span class="dot" style="background:${colourOf(c)}"></span>${esc(c.n)}</td><td>${esc(c.s)}</td><td>${esc(c.t)}</td>
-    <td>${c.p>0?c.p:'—'}</td><td>${fmtDate(c.o)}</td><td><span class="chip">${c.a?'Abolished':'Active'}</span></td></tr>`).join('')
+    <td class="strong">${esc(c.n)}${c.a?' <span class="chip">Abolished</span>':''}</td><td>${esc(c.s)}</td>
+    <td><span class="dot" style="background:${statusCol(statusOf(c))}"></span>${STATUSES[statusOf(c)]}</td><td>${esc(c.t)||'—'}</td>
+    <td>${c.o?fmtDate(c.o):'<span class="hint">Never</span>'}</td><td>${c.p>0?c.p+(c.p===1?' person':' people'):'<span class="hint">None</span>'}</td></tr>`).join('')
     :`<tr><td colspan="6" class="empty">No councils match these filters.</td></tr>`;
 }
 $('thead').addEventListener('click',e=>{ const k=e.target.dataset&&e.target.dataset.k; if(!k)return; sortDir=(k===sortKey)?-sortDir:1; sortKey=k; render(); });
 $('tbody').addEventListener('click',e=>{ const tr=e.target.closest('tr[data-i]'); if(tr)select(tr.dataset.i,true); });
 
 /* ---- map ---- */
+// Repaint Azure's grey base map with the mock-up colours: land, sea, lines (roads, borders) and label text.
+const PAINT={light:{land:'#E9EBF2',sea:'#F7F8FB',line:'#C9CCDA',text:'#5E6278',halo:'#F7F8FB'},
+             dark:{land:'#1F1E4C',sea:'#16153A',line:'#38376F',text:'#A5A7C0',halo:'#16153A'}};
+function repaint(){
+  const mm=map&&map.map; if(!mm||!mm.getStyle)return; const P=PAINT[theme];
+  let st; try{ st=mm.getStyle(); }catch(e){ return; }
+  (st.layers||[]).forEach(l=>{ const id=l.id; if(!/^microsoft\./.test(id))return;
+    const water=/water|ocean|sea|river|lake/i.test(id);
+    try{
+      if(l.type==='background')mm.setPaintProperty(id,'background-color',water?P.sea:P.land);
+      else if(l.type==='fill'){ if(water)mm.setPaintProperty(id,'fill-color',P.sea); else if(/land/i.test(id))mm.setPaintProperty(id,'fill-color',P.land); }
+      else if(l.type==='line'){ mm.setPaintProperty(id,'line-color',water?P.sea:P.line); }
+      else if(l.type==='symbol'){ mm.setPaintProperty(id,'text-color',P.text); mm.setPaintProperty(id,'text-halo-color',P.halo); }
+    }catch(e){} });
+}
 function startMap(){
   if(!azureKey){ $('msg').textContent='The map key is missing. The app sends it from its settings (environment variable).'; return; }
   if(!window.atlas)return; // the map script is still loading: its onload starts the map
-  map=new atlas.Map('map',{center:[134,-28],zoom:3.6,style:'grayscale_light',language:'en-AU',renderWorldCopies:false,
+  map=new atlas.Map('map',{center:[134,-28],zoom:3.6,style:theme==='dark'?'grayscale_dark':'grayscale_light',language:'en-AU',renderWorldCopies:false,
     showLogo:false,showFeedbackLink:false,authOptions:{authType:'subscriptionKey',subscriptionKey:azureKey}});
   map.events.add('error',e=>console.warn('[CRM map]',e&&e.error));
+  map.events.add('styledata',()=>repaint());
   map.events.add('ready',()=>{
+    repaint();
     map.controls.add([new atlas.control.ZoomControl()],{position:'top-right'});
     src=new atlas.source.DataSource(); map.sources.add(src);
-    const pins=new atlas.layer.BubbleLayer(src,'pins',{radius:6,color:['get','col'],strokeColor:'#FFFFFF',strokeWidth:1.5,opacity:0.95});
-    const ring=new atlas.layer.BubbleLayer(src,'ring',{radius:11,color:'rgba(0,0,0,0)',strokeColor:'#14124A',strokeWidth:3,filter:['==',['get','i'],'']});
+    const pins=new atlas.layer.BubbleLayer(src,'pins',{radius:['get','rad'],color:['get','col'],strokeColor:['get','edge'],strokeWidth:1,opacity:1});
+    const ring=new atlas.layer.BubbleLayer(src,'ring',{radius:7,color:['get','solid'],strokeColor:['get','ink'],strokeWidth:2.5,filter:['==',['get','i'],'']});
     map.layers.add([pins,ring]);
     popup=new atlas.Popup({closeButton:false,pixelOffset:[0,-8]});
     map.events.add('mousemove',pins,e=>{ const f=e.shapes&&e.shapes[0]; if(!f)return; const p=f.getProperties();
       map.getCanvasContainer().style.cursor='pointer';
-      popup.setOptions({position:f.getCoordinates(),content:`<div class="tip"><b>${esc(p.n)}</b><br>${esc(p.s)} · ${p.p>0?p.p+' people':'No people yet'} · last outreach ${fmtDate(p.o)}</div>`});
+      popup.setOptions({position:f.getCoordinates(),content:`<div class="tip"><b>${esc(p.n)}</b> (${esc(p.s)})<br>${STATUSES[p.st]} · ${p.p>0?p.p+' people':'No people yet'} · last outreach ${fmtDate(p.o)}</div>`});
       popup.open(map); });
     map.events.add('mouseleave',pins,()=>{ map.getCanvasContainer().style.cursor=''; popup.close(); });
     map.events.add('click',pins,e=>{ const f=e.shapes&&e.shapes[0]; if(f)select(f.getProperties().i,false); });
@@ -184,7 +237,12 @@ function startMap(){
 function drawPins(list){
   if(!mapReady)return;
   src.clear();
-  src.add(list.map(c=>new atlas.data.Feature(new atlas.data.Point([+c.x,+c.y]),{i:c.i,n:c.n,s:c.s,p:c.p,o:c.o,col:colourOf(c)})));
+  const edge=theme==='dark'?'#16153A':'#FFFFFF', ink=theme==='dark'?'#FFFFFF':'#14124A';
+  // draw the small faded dots first, so the coloured ones sit on top
+  const sorted=list.slice().sort((a,b)=>isBig(a)-isBig(b));
+  src.add(sorted.map(c=>{ const big=isBig(c), col=colourOf(c);
+    return new atlas.data.Feature(new atlas.data.Point([+c.x,+c.y]),{i:c.i,n:c.n,s:c.s,p:c.p,o:c.o,st:statusOf(c),
+      col:rgba(col,big?0.92:0.55),solid:col,rad:big?5.5:3.2,edge:big?edge:'rgba(0,0,0,0)',ink}); }));
   map.layers.getLayerById('ring').setOptions({filter:['==',['get','i'],selId||'']});
 }
 function zoomTo(id){
@@ -199,8 +257,9 @@ function select(id,fromTable){
   try{ window.parent.postMessage(msg,'*'); }catch(e){}
 }
 
-['fSearch','fState','fType','fTouch','fPeople','fColour','fAbol'].forEach(id=>$(id).addEventListener(id==='fSearch'?'input':'change',render));
-$('fClear').addEventListener('click',()=>{ $('fSearch').value=''; ['fState','fType','fTouch','fPeople'].forEach(id=>$(id).value=''); $('fAbol').checked=false; render(); });
+['fSearch','fState','fType','fTouch','fPeople','fStatus','fColour','fAbol'].forEach(id=>$(id).addEventListener(id==='fSearch'?'input':'change',render));
+setTheme(theme,false); // dark like the app; the app can send theme:'light' in the address
+$('fClear').addEventListener('click',()=>{ $('fSearch').value=''; ['fState','fType','fTouch','fPeople','fStatus'].forEach(id=>$(id).value=''); $('fAbol').checked=false; render(); });
 window.addEventListener('hashchange',load);
 
 /* demo rows, used only when the page is opened without data (local testing) */
