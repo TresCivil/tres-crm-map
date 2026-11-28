@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tres CRM Outreach map</title>
-<!-- Tres CRM Outreach map, v5 (28 Nov 2026): MAP ONLY, with a Satellite (default) / Road / Map switch (like the DRFA maps). Filters, legend, council panel and table are native controls
+<!-- Tres CRM Outreach map, v6 (28 Nov 2026): MAP ONLY, dots outlined in white and larger on Satellite / Road, with a Satellite (default) / Road / Map switch (like the DRFA maps). Filters, legend, council panel and table are native controls
      in the Tres CRM System app (Outreach map screen); this page only draws the councils the app sends.
      Shown through the TCIFrame code component.
      Data in: the address hash = JSON {k: Azure Maps key, theme: 'dark' (default) or 'light',
@@ -82,7 +82,7 @@ function setTheme(th){ if(th===theme&&document.documentElement.getAttribute('dat
 /* Map (flat mock-up look) / Road / Satellite, remembered in this browser */
 try{ const m=localStorage.getItem('tcrm-map-view'); if(m==='road'||m==='satellite'||m==='flat')baseMode=m; }catch(e){}
 function paintToggle(){ document.querySelectorAll('.style-btn').forEach(b=>b.classList.toggle('active',b.dataset.mode===baseMode)); }
-function setBaseMode(m){ baseMode=m; paintToggle(); try{ localStorage.setItem('tcrm-map-view',m); }catch(e){} if(mapReady)map.setStyle({style:styleName()}); }
+function setBaseMode(m){ baseMode=m; paintToggle(); try{ localStorage.setItem('tcrm-map-view',m); }catch(e){} if(mapReady){ map.setStyle({style:styleName()}); drawPins(); } }
 document.getElementById('styleToggle').addEventListener('click',e=>{ const b=e.target.closest('.style-btn'); if(b)setBaseMode(b.dataset.mode); });
 paintToggle();
 
@@ -113,7 +113,7 @@ function startMap(){
     repaint();
     map.controls.add([new atlas.control.ZoomControl()],{position:'top-right'});
     src=new atlas.source.DataSource(); map.sources.add(src);
-    const pins=new atlas.layer.BubbleLayer(src,'pins',{radius:['get','rad'],color:['get','col'],strokeColor:['get','edge'],strokeWidth:1,opacity:1});
+    const pins=new atlas.layer.BubbleLayer(src,'pins',{radius:['get','rad'],color:['get','col'],strokeColor:['get','edge'],strokeWidth:['get','sw'],opacity:1});
     const ring=new atlas.layer.BubbleLayer(src,'ring',{radius:7,color:['get','solid'],strokeColor:['get','ink'],strokeWidth:2.5,filter:['==',['get','i'],'']});
     map.layers.add([pins,ring]);
     popup=new atlas.Popup({closeButton:false,pixelOffset:[0,-8]});
@@ -131,12 +131,15 @@ function startMap(){
 function drawPins(){
   if(!mapReady)return;
   src.clear();
-  const edge=theme==='dark'?'#16153A':'#FFFFFF', ink=theme==='dark'?'#FFFFFF':'#14124A';
+  // flat map: small faded dots for councils never contacted; satellite/road: every dot solid, larger, white outline
+  const photo=baseMode!=='flat';
+  const edge=photo?'#FFFFFF':(theme==='dark'?'#16153A':'#FFFFFF'), ink=photo?'#FFFFFF':(theme==='dark'?'#FFFFFF':'#14124A');
   const list=councils.filter(c=>isFinite(c.y)&&isFinite(c.x)&&+c.y!==0);
   const sorted=list.sort((a,b)=>isBig(a)-isBig(b)||statusOf(a)-statusOf(b));
   src.add(sorted.map(c=>{ const big=isBig(c), col=colourOf(c);
     return new atlas.data.Feature(new atlas.data.Point([+c.x,+c.y]),{i:c.i,n:c.n,s:c.s,o:c.o,st:statusOf(c),
-      col:rgba(col,big?0.92:0.55),solid:col,rad:big?5.5:2.6,edge:big?edge:'rgba(0,0,0,0)',ink}); }));
+      col:photo?col:rgba(col,big?0.92:0.55),solid:col,rad:photo?(big?6.5:4.5):(big?5.5:2.6),
+      edge:photo?edge:(big?edge:'rgba(0,0,0,0)'),sw:photo?1.5:1,ink}); }));
   map.layers.getLayerById('ring').setOptions({filter:['==',['get','i'],selId||'']});
 }
 function zoomTo(id){
