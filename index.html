@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tres CRM Outreach map</title>
-<!-- Tres CRM Outreach map, v4 (28 Nov 2026): MAP ONLY. Filters, legend, council panel and table are native controls
+<!-- Tres CRM Outreach map, v5 (28 Nov 2026): MAP ONLY, with a Satellite (default) / Road / Map switch (like the DRFA maps). Filters, legend, council panel and table are native controls
      in the Tres CRM System app (Outreach map screen); this page only draws the councils the app sends.
      Shown through the TCIFrame code component.
      Data in: the address hash = JSON {k: Azure Maps key, theme: 'dark' (default) or 'light',
@@ -27,13 +27,27 @@ body{background:var(--bg);font-family:Arial,"Helvetica Neue",Helvetica,sans-seri
 .atlas-map .popup-arrow{border-top-color:#14124A!important}
 .tip{font:12px Arial,sans-serif;padding:7px 10px;line-height:1.4;color:#fff;max-width:260px}
 .tip b{color:#fff}
+/* base map switch (DRFA #mapStyleToggle) */
+#styleToggle{position:absolute;top:12px;left:12px;z-index:3;display:flex;gap:0;padding:4px;border-radius:8px;background:#fff;box-shadow:0 4px 16px rgba(0,0,0,.18)}
+:root[data-theme="dark"] #styleToggle{background:#1C1B46;box-shadow:0 4px 16px rgba(0,0,0,.45)}
+.style-btn{border:none;background:transparent;padding:7px 14px;font:600 13px Arial,sans-serif;color:#5E6278;border-radius:6px;cursor:pointer;white-space:nowrap}
+.style-btn:hover:not(.active){color:#14124A}
+.style-btn.active{background:#ECEDF4;color:#14124A}
+:root[data-theme="dark"] .style-btn{color:#A5A7C0}
+:root[data-theme="dark"] .style-btn:hover:not(.active){color:#fff}
+:root[data-theme="dark"] .style-btn.active{background:#2E2C78;color:#fff}
 </style>
 </head>
 <body>
 <div id="map"></div><div class="msg" id="msg">Loading map…</div>
+<div id="styleToggle" role="group" aria-label="Map view">
+  <button class="style-btn" type="button" data-mode="satellite">Satellite</button>
+  <button class="style-btn" type="button" data-mode="road">Road</button>
+  <button class="style-btn" type="button" data-mode="flat">Map</button>
+</div>
 <script>
 const $=id=>document.getElementById(id);
-let theme='dark', mode='status', filtering=false, councils=[], azureKey='', selId='', map=null, src=null, mapReady=false, popup=null, lastClicked='';
+let baseMode='satellite', theme='dark', mode='status', filtering=false, councils=[], azureKey='', selId='', map=null, src=null, mapReady=false, popup=null, lastClicked='';
 const DAY=86400000;
 // mock-up colours
 const STATUSES=['Not contacted','Contacted','Engaged','Active relationship','Client'];
@@ -62,13 +76,21 @@ function load(){
   if(selId&&selId!==was&&selId!==lastClicked)zoomTo(selId);
   if(!map)startMap();
 }
+function styleName(){ return baseMode==='satellite'?'satellite_road_labels':baseMode==='road'?'road':(theme==='dark'?'grayscale_dark':'grayscale_light'); }
 function setTheme(th){ if(th===theme&&document.documentElement.getAttribute('data-theme')===th)return; theme=th;
-  document.documentElement.setAttribute('data-theme',th); if(mapReady){ map.setStyle({style:th==='dark'?'grayscale_dark':'grayscale_light'}); } }
+  document.documentElement.setAttribute('data-theme',th); if(mapReady){ map.setStyle({style:styleName()}); } }
+/* Map (flat mock-up look) / Road / Satellite, remembered in this browser */
+try{ const m=localStorage.getItem('tcrm-map-view'); if(m==='road'||m==='satellite'||m==='flat')baseMode=m; }catch(e){}
+function paintToggle(){ document.querySelectorAll('.style-btn').forEach(b=>b.classList.toggle('active',b.dataset.mode===baseMode)); }
+function setBaseMode(m){ baseMode=m; paintToggle(); try{ localStorage.setItem('tcrm-map-view',m); }catch(e){} if(mapReady)map.setStyle({style:styleName()}); }
+document.getElementById('styleToggle').addEventListener('click',e=>{ const b=e.target.closest('.style-btn'); if(b)setBaseMode(b.dataset.mode); });
+paintToggle();
 
 /* ---- map ---- */
 // Flat look like the mock-up: Azure's base map repainted with the mock-up colours, labels and roads hidden, borders kept.
 const PAINT={light:{land:'#E9EBF2',sea:'#F7F8FB',border:'#C9CCDA'},dark:{land:'#1F1E4C',sea:'#16153A',border:'#38376F'}};
 function repaint(){
+  if(baseMode!=='flat')return;
   const mm=map&&map.map; if(!mm||!mm.getStyle)return; const P=PAINT[theme];
   let st; try{ st=mm.getStyle(); }catch(e){ return; }
   (st.layers||[]).forEach(l=>{ const id=l.id; if(!/^microsoft[.]/.test(id))return;
@@ -83,7 +105,7 @@ function repaint(){
 function startMap(){
   if(!azureKey){ $('msg').textContent='The map key is missing. The app sends it from its settings (environment variable).'; return; }
   if(!window.atlas)return; // the map script is still loading: its onload starts the map
-  map=new atlas.Map('map',{center:[134,-28.5],zoom:3.55,style:theme==='dark'?'grayscale_dark':'grayscale_light',language:'en-AU',renderWorldCopies:false,
+  map=new atlas.Map('map',{center:[134,-28.5],zoom:3.55,style:styleName(),language:'en-AU',renderWorldCopies:false,
     showLogo:false,showFeedbackLink:false,pitchWithRotate:false,dragRotate:false,authOptions:{authType:'subscriptionKey',subscriptionKey:azureKey}});
   map.events.add('error',e=>console.warn('[CRM map]',e&&e.error));
   map.events.add('styledata',()=>repaint());
