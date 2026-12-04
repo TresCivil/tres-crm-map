@@ -4,7 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tres CRM Outreach map</title>
-<!-- Tres CRM Outreach map, v6 (28 Nov 2026): MAP ONLY, dots outlined in white and larger on Satellite / Road, with a Satellite (default) / Road / Map switch (like the DRFA maps). Filters, legend, council panel and table are native controls
+<!-- v7 (4 Dec 2026): also draws the AGRN analytics map. A row with col (hex colour) is drawn as given: r radius px,
+     g 1 = ring only (an event), e edge colour, t tooltip text (lines split by \n); clicking a ring posts EVENT_SELECTED.
+     Hash b (flat/road/satellite) sets the opening base map (AGRN map opens flat).
+     Rows without col are drawn exactly as v6 (Outreach map).
+     Tres CRM Outreach map, v6 (28 Nov 2026): MAP ONLY, dots outlined in white and larger on Satellite / Road, with a Satellite (default) / Road / Map switch (like the DRFA maps). Filters, legend, council panel and table are native controls
      in the Tres CRM System app (Outreach map screen); this page only draws the councils the app sends.
      Shown through the TCIFrame code component.
      Data in: the address hash = JSON {k: Azure Maps key, theme: 'dark' (default) or 'light',
@@ -69,7 +73,8 @@ function readHash(){ const h=location.hash; if(!h||h.length<2)return null;
 function load(){
   const p=readHash(), was=selId;
   if(p){ councils=(p.c||[]).filter(c=>c&&c.i); if(p.k)azureKey=String(p.k); setTheme(p.theme==='light'?'light':'dark');
-    mode=p.m==='touch'?'touch':'status'; filtering=!!p.f; selId=String(p.sel||''); }
+    mode=p.m==='touch'?'touch':'status'; filtering=!!p.f; selId=String(p.sel||'');
+    if(!map&&['flat','road','satellite'].includes(p.b)){ baseMode=p.b; paintToggle(); } }
   else councils=DEMO;
   drawPins();
   // a council picked in the app's table: bring it into view (not when it was clicked here)
@@ -119,10 +124,10 @@ function startMap(){
     popup=new atlas.Popup({closeButton:false,pixelOffset:[0,-8]});
     map.events.add('mousemove',pins,e=>{ const f=e.shapes&&e.shapes[0]; if(!f)return; const p=f.getProperties();
       map.getCanvasContainer().style.cursor='pointer';
-      popup.setOptions({position:f.getCoordinates(),content:`<div class="tip"><b>${esc(p.n)}</b> (${esc(p.s)})<br>${STATUSES[p.st]}<br>Last outreach: ${p.o?fmtDate(p.o):'never'}</div>`});
+      popup.setOptions({position:f.getCoordinates(),content:p.t?`<div class="tip">${String(p.t).split('\n').map((l,k)=>k?esc(l):'<b>'+esc(l)+'</b>').join('<br>')}</div>`:`<div class="tip"><b>${esc(p.n)}</b> (${esc(p.s)})<br>${STATUSES[p.st]}<br>Last outreach: ${p.o?fmtDate(p.o):'never'}</div>`});
       popup.open(map); });
     map.events.add('mouseleave',pins,()=>{ map.getCanvasContainer().style.cursor=''; popup.close(); });
-    map.events.add('click',pins,e=>{ const f=e.shapes&&e.shapes[0]; if(f)select(f.getProperties().i); });
+    map.events.add('click',pins,e=>{ const f=e.shapes&&e.shapes[0]; if(f)select(f.getProperties().i,f.getProperties().g?'EVENT_SELECTED':'COUNCIL_SELECTED'); });
     mapReady=true; $('msg').style.display='none'; drawPins(); if(selId)zoomTo(selId);
     try{ new ResizeObserver(()=>map.resize()).observe(document.body); }catch(e){}
     setTimeout(()=>map.resize(),300);
@@ -135,7 +140,10 @@ function drawPins(){
   const photo=baseMode!=='flat';
   const edge=photo?'#FFFFFF':(theme==='dark'?'#16153A':'#FFFFFF'), ink=photo?'#FFFFFF':(theme==='dark'?'#FFFFFF':'#14124A');
   const list=councils.filter(c=>isFinite(c.y)&&isFinite(c.x)&&+c.y!==0);
-  const sorted=list.sort((a,b)=>isBig(a)-isBig(b)||statusOf(a)-statusOf(b));
+  const custom=list.filter(c=>c.col).sort((a,b)=>(+!!a.g)-(+!!b.g)||(+b.r||0)-(+a.r||0));
+  src.add(custom.map(c=>new atlas.data.Feature(new atlas.data.Point([+c.x,+c.y]),{i:c.i,n:c.n,s:c.s,t:c.t||'',g:c.g?1:0,st:0,
+    col:c.g?'rgba(0,0,0,0)':rgba(c.col,0.62),solid:c.col,rad:+c.r||5,edge:c.g?c.col:(c.e||edge),sw:c.g?1.5:(c.e?2.5:0.6),ink})));
+  const sorted=list.filter(c=>!c.col).sort((a,b)=>isBig(a)-isBig(b)||statusOf(a)-statusOf(b));
   src.add(sorted.map(c=>{ const big=isBig(c), col=colourOf(c);
     return new atlas.data.Feature(new atlas.data.Point([+c.x,+c.y]),{i:c.i,n:c.n,s:c.s,o:c.o,st:statusOf(c),
       col:photo?col:rgba(col,big?0.92:0.55),solid:col,rad:photo?(big?6.5:4.5):(big?5.5:2.6),
@@ -148,9 +156,9 @@ function zoomTo(id){
 }
 
 /* ---- a council clicked on the map: ring it and tell the app ---- */
-function select(id){
+function select(id,kind){
   selId=id; lastClicked=id; drawPins();
-  const msg=JSON.stringify({type:'TASK_UPDATED',task:{type:'COUNCIL_SELECTED',id,_ts:Date.now()}});
+  const msg=JSON.stringify({type:'TASK_UPDATED',task:{type:kind||'COUNCIL_SELECTED',id,_ts:Date.now()}});
   try{ window.parent.postMessage(msg,'*'); }catch(e){}
 }
 
